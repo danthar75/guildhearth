@@ -34,8 +34,14 @@ end
 
 function Roster:Norm(fullName)
   if type(fullName) ~= "string" or fullName == "" then return nil end
-  local player = self.compat:PlayerFullName()
-  local realm = type(player) == "string" and player:match("%-(.+)$") or nil
+  local c = self.compat
+  local realm
+  if c.HomeRealm then
+    realm = c:HomeRealm()
+  else
+    local player = c:PlayerFullName()
+    realm = type(player) == "string" and player:match("%-(.+)$") or nil
+  end
   return ns.Util.FullName(fullName, nil, realm)
 end
 

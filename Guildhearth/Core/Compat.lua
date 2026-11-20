@@ -85,11 +85,56 @@ function Compat:FillSendMail(to, subject, body)
   return true
 end
 
-function Compat:PlayerFullName()
+-- WoW Forever is realmless: every character has a two-part name "Main Secondary" (UnitName returns
+-- the two parts; GetUnitName(unit, true), the guild roster and addon senders give "Main Secondary").
+-- There names are used as they are, with no realm. Elsewhere (Classic Era) names are "Name-Realm".
+-- Detected by a Forever-only API, or by UnitName("player") returning a second part (Era returns nil
+-- for your own realm).
+function Compat:Realmless()
+  if self._realmless ~= nil then return self._realmless end
   local env = self.env
-  local name = env.UnitName and env.UnitName("player") or "Unknown"
-  local realm = env.GetNormalizedRealmName and self:Safe(env.GetNormalizedRealmName()) or nil
-  return ns.Util.FullName(name, nil, realm)
+  local nu = env.C_NameUtil
+  local yes = type(nu) == "table" and type(nu.ReplaceSurnameSeparatorWithLinkSeparator) == "function"
+  if not yes and env.UnitName then
+    local first, second = env.UnitName("player")
+    first, second = self:Safe(first), self:Safe(second)
+    yes = type(first) == "string" and first ~= "Unknown" and type(second) == "string" and second ~= ""
+  end
+  self._realmless = yes and true or false
+  return self._realmless
+end
+
+-- The realm appended to bare names, or nil on realmless clients (or when unknown or secret).
+function Compat:HomeRealm()
+  if self:Realmless() then return nil end
+  local env = self.env
+  local r = env.GetNormalizedRealmName and self:Safe(env.GetNormalizedRealmName()) or nil
+  if type(r) ~= "string" or r == "" then return nil end
+  return r
+end
+
+-- A unit's identity name: "Main Secondary" on Forever, "Name-Realm" elsewhere. nil when missing or secret.
+function Compat:UnitFullName(unit)
+  local env = self.env
+  if self:Realmless() then
+    if env.GetUnitName then
+      local full = self:Safe((env.GetUnitName(unit, true)))
+      if type(full) == "string" and full ~= "" then return full end
+    end
+    if not env.UnitName then return nil end
+    local first, second = env.UnitName(unit)
+    first, second = self:Safe(first), self:Safe(second)
+    if type(first) ~= "string" or first == "" then return nil end
+    if type(second) == "string" and second ~= "" then return first .. " " .. second end
+    return first
+  end
+  if not env.UnitName then return nil end
+  local name, realm = env.UnitName(unit)
+  return self:_fullName(name, realm)
+end
+
+function Compat:PlayerFullName()
+  return self:UnitFullName("player") or "Unknown"
 end
 
 -- The guild's display name, or nil (not in a guild, not loaded yet, or secret).
@@ -107,9 +152,9 @@ function Compat:GuildKey()
   local name, _, _, realm = env.GetGuildInfo("player")
   name = self:Safe(name)
   if name == nil or name == "" then return nil end
+  if self:Realmless() then return name end
   realm = self:Safe(realm)
-  local home = env.GetNormalizedRealmName and self:Safe(env.GetNormalizedRealmName()) or nil
-  return ns.Util.FullName(name, realm, home)
+  return ns.Util.FullName(name, realm, self:HomeRealm())
 end
 
 function Compat:GetNumGuildMembers()
@@ -290,13 +335,7 @@ end
 
 -- The trade partner's full name, or nil (no trade, API missing or secret).
 function Compat:TradePartner()
-  local env = self.env
-  if not env.UnitName then return nil end
-  local name, realm = env.UnitName("NPC")
-  name, realm = self:Safe(name), self:Safe(realm)
-  if type(name) ~= "string" or name == "" then return nil end
-  local home = env.GetNormalizedRealmName and self:Safe(env.GetNormalizedRealmName()) or nil
-  return ns.Util.FullName(name, type(realm) == "string" and realm or nil, home)
+  return self:UnitFullName("NPC")
 end
 
 -- Guild bank. The open flag is driven by events (HandleBankEvent); logs are read per tab.
@@ -388,8 +427,8 @@ end
 function Compat:_fullName(name, realm)
   name, realm = self:Safe(name), self:Safe(realm)
   if type(name) ~= "string" or name == "" then return nil end
-  local home = self.env.GetNormalizedRealmName and self:Safe(self.env.GetNormalizedRealmName()) or nil
-  return ns.Util.FullName(name, type(realm) == "string" and realm or nil, type(home) == "string" and home or nil)
+  if self:Realmless() then return name end
+  return ns.Util.FullName(name, type(realm) == "string" and realm or nil, self:HomeRealm())
 end
 
 -- The current group: { members = {fullName...}, leader = fullName|nil, assists = {fullName...}, size },
@@ -428,7 +467,7 @@ function Compat:GroupSnapshot()
   else
     for i = 0, math.min(n, 5) - 1 do
       local unit = i == 0 and "player" or ("party" .. i)
-      local name = self:_fullName(env.UnitName(unit))
+      local name = self:UnitFullName(unit)
       if name then
         members[#members + 1] = name
         if env.UnitIsGroupLeader and self:Safe((env.UnitIsGroupLeader(unit))) == true then leader = name end

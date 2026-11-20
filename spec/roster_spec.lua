@@ -24,6 +24,15 @@ describe("Roster", function()
     return Roster.new(c, cache), cache
   end
 
+  it("on Forever, two-part roster names stay as they are (no realm added)", function()
+    local r = make({ { name = "Dor Deshan", rank = 0, online = true } }, {
+      UnitName = function() return "Dor", "Deshan" end,
+      GetUnitName = function() return "Dor Deshan" end,
+      GetNormalizedRealmName = function() return "CAMWOWUS2Realm7PvE" end,
+    })
+    assert.equal("Dor Deshan", r:Norm("Dor Deshan"))
+  end)
+
   it("ParseTag reads officers=3", function()
     local ns = {}
     loadAddonFile(ns, "Guildhearth/Core/Roster.lua")

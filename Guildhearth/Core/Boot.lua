@@ -175,7 +175,7 @@ local function buildServices(guildKey)
   local profile = ns.Profile.new({
     personal = sv.personal, set = profileSet, roster = roster, now = now, random = random,
     playerChar = playerChar, guildKey = guildKey,
-    defaultRealm = GetNormalizedRealmName and GetNormalizedRealmName() or nil,
+    defaultRealm = compat:HomeRealm(),
   })
   profileSync = ns.Sync.new({
     comm = comm, set = profileSet, module = "core.profiles", after = after, random = random,

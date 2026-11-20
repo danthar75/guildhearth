@@ -130,6 +130,70 @@ describe("Compat", function()
     assert.equal("Thalwyn-ArgentDawn", Compat.new(env):PlayerFullName())
   end)
 
+  describe("Forever two-part names (realmless)", function()
+    -- What the live Forever client reported for /gh names (2026-11-20).
+    local function forever(units)
+      units = units or {}
+      return {
+        C_NameUtil = { ReplaceSurnameSeparatorWithLinkSeparator = function(s) return (s:gsub(" ", "-")) end },
+        UnitName = function(u)
+          local e = units[u] or (u == "player" and { "Dor", "Deshan" })
+          if e then return e[1], e[2] end
+        end,
+        GetUnitName = function(u, full)
+          local e = units[u] or (u == "player" and { "Dor", "Deshan" })
+          if not e then return nil end
+          return full and (e[1] .. " " .. e[2]) or e[1]
+        end,
+        GetNormalizedRealmName = function() return "CAMWOWUS2Realm7PvE" end,
+        GetGuildInfo = function() return "Emergence", "Officer", 1, nil end,
+      }
+    end
+
+    it("the player is 'Main Secondary' with no realm", function()
+      local c = Compat.new(forever())
+      assert.is_true(c:Realmless())
+      assert.equal("Dor Deshan", c:PlayerFullName())
+      assert.is_nil(c:HomeRealm())
+    end)
+
+    it("falls back to UnitName's surname when GetUnitName is missing", function()
+      local env = forever(); env.GetUnitName = nil
+      assert.equal("Dor Deshan", Compat.new(env):PlayerFullName())
+    end)
+
+    it("is detected from UnitName's second return even without C_NameUtil", function()
+      local env = forever(); env.C_NameUtil = nil
+      local c = Compat.new(env)
+      assert.is_true(c:Realmless())
+      assert.equal("Dor Deshan", c:PlayerFullName())
+    end)
+
+    it("other units, the trade partner and the guild key use no realm", function()
+      local c = Compat.new(forever({ NPC = { "Brakka", "Stonefist" } }))
+      assert.equal("Brakka Stonefist", c:TradePartner())
+      assert.equal("Brakka Stonefist", c:UnitFullName("NPC"))
+      assert.equal("Emergence", c:GuildKey())
+    end)
+
+    it("party snapshots list full two-part names", function()
+      local env = forever({ party1 = { "Brakka", "Stonefist" } })
+      env.GetNumGroupMembers = function() return 2 end
+      env.IsInRaid = function() return false end
+      local snap = Compat.new(env):GroupSnapshot()
+      assert.same({ "Dor Deshan", "Brakka Stonefist" }, snap.members)
+    end)
+
+    it("Era keeps Name-Realm", function()
+      local env = { UnitName = function() return "Thalwyn", nil end, GetUnitName = function() return "Thalwyn" end,
+        GetNormalizedRealmName = function() return "ArgentDawn" end }
+      local c = Compat.new(env)
+      assert.is_false(c:Realmless())
+      assert.equal("ArgentDawn", c:HomeRealm())
+      assert.equal("Thalwyn-ArgentDawn", c:PlayerFullName())
+    end)
+  end)
+
   it("OpenChat prefers ChatFrameUtil.OpenChat, falls back to ChatFrame_OpenChat", function()
     local a, b
     Compat.new({ ChatFrameUtil = { OpenChat = function(t) a = t end }, ChatFrame_OpenChat = function(t) b = t end }):OpenChat("/w X hi")
